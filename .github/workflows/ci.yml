@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build OpsAgent.slnx --configuration Release
       - name: API, MCP (stdio and HTTP) and agent tests
@@ -49,7 +49,7 @@ jobs:
     needs: [dotnet, web]
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - name: Start all services
         run: docker compose up --build --detach
