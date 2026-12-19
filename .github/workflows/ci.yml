@@ -11,7 +11,7 @@ jobs:
   dotnet:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build OpsAgent.slnx --configuration Release
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: src/Web } }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm, cache-dependency-path: src/Web/package-lock.json }
       - run: npm ci
@@ -37,7 +37,7 @@ jobs:
   infra:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Validate Bicep
         run: |
           az bicep install
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [dotnet, web]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: '10.0.x' }
       - name: Start all services
