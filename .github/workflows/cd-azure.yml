@@ -40,7 +40,7 @@ jobs:
       ALLOW_SELF_APPROVAL: ${{ vars.ALLOW_SELF_APPROVAL || 'true' }}
       MIN_REPLICAS: ${{ vars.MIN_REPLICAS || '1' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: Azure/setup-azd@v2
       - name: Check configuration
         run: |
