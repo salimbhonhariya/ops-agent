@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "ops-knowledge": {
+      "command": "dotnet",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/artifacts/mcp/OpsAgent.McpServer.dll", "--stdio"],
+      "env": {
+        "Api__BaseUrl": "${OPS_API_URL:-http://localhost:5101}",
+        "Mcp__EnableActions": "${OPS_ENABLE_ACTIONS:-false}"
+      }
+    }
+  }
+}

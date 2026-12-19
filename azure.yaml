@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+name: opsagent
+infra:
+  path: infra
+services:
+  api:
+    project: .
+    language: docker
+    host: containerapp
+    docker: { path: src/Api/Dockerfile, context: ., remoteBuild: true }
+  mcp:
+    project: .
+    language: docker
+    host: containerapp
+    docker: { path: src/McpServer/Dockerfile, context: ., remoteBuild: true }
+  agent:
+    project: .
+    language: docker
+    host: containerapp
+    docker: { path: src/AgentApi/Dockerfile, context: ., remoteBuild: true }

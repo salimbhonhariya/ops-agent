@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/Shared/OpsAgent.Shared.csproj" />
+  <Project Path="src/Api/OpsAgent.Api.csproj" />
+  <Project Path="src/McpServer/OpsAgent.McpServer.csproj" />
+  <Project Path="src/AgentApi/OpsAgent.AgentApi.csproj" />
+  <Project Path="tests/OpsAgent.Tests/OpsAgent.Tests.csproj" />
+</Solution>

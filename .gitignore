@@ -1,0 +1,19 @@
+bin/
+obj/
+artifacts/
+node_modules/
+dist/
+TestResults/
+.vs/
+.vscode/*
+*.user
+
+# Local settings and secrets - never commit
+.env
+.env.*
+!.env.example
+.azure/
+appsettings.Local.json
+claude_desktop_config.json
+*.pfx
+*.pem

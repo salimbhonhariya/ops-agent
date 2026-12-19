@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call: # cd-azure.yml runs this before every deployment
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build OpsAgent.slnx --configuration Release
+      - name: API, MCP (stdio and HTTP) and agent tests
+        run: dotnet test --solution OpsAgent.slnx --configuration Release --no-build
+      - name: Check for vulnerable packages
+        run: |
+          dotnet list OpsAgent.slnx package --vulnerable --include-transitive | tee report.txt
+          ! grep -q "has the following vulnerable packages" report.txt
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: src/Web } }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm, cache-dependency-path: src/Web/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build # also checks types
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate Bicep
+        run: |
+          az bicep install
+          az bicep lint --file infra/main.bicep
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  system:
+    runs-on: ubuntu-latest
+    needs: [dotnet, web]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - name: Start all services
+        run: docker compose up --build --detach
+      - name: Smoke test the running system
+        shell: pwsh
+        run: |
+          ./scripts/setup-claude.ps1
+          foreach ($i in 1..30) { try { Invoke-RestMethod http://localhost:5100/readyz | Out-Null; Invoke-RestMethod http://localhost:5102/readyz | Out-Null; break } catch { Start-Sleep 2 } }
+          ./scripts/smoke-test.ps1
+      - if: failure()
+        run: docker compose logs

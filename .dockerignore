@@ -1,0 +1,12 @@
+**/bin
+**/obj
+**/node_modules
+**/dist
+.git
+.github
+.azure
+.env
+artifacts
+docs
+infra
+tests

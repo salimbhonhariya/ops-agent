@@ -1,0 +1,44 @@
+# Local demo: the three real services, a storage emulator and a stand-in for the AI model.
+# No Azure account needed. Start with: docker compose up --build
+#   Agent UI  http://localhost:5100      Web API  http://localhost:5101/swagger      MCP  http://localhost:5102/mcp
+name: opsagent
+
+x-storage: &storage
+  ASPNETCORE_ENVIRONMENT: Development
+  # The emulator shortcut: no account key needed.
+  Storage__EmulatorConnectionString: UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite
+
+services:
+  agent:
+    build: { context: ., dockerfile: src/AgentApi/Dockerfile }
+    ports: ["127.0.0.1:5100:8080"]
+    environment:
+      <<: *storage
+      Storage__Container: agent
+      Mcp__Url: http://mcp:8080/mcp
+      Agent__AllowSelfApproval: ${ALLOW_SELF_APPROVAL:-true}
+    depends_on: [mcp, azurite]
+
+  mcp:
+    build: { context: ., dockerfile: src/McpServer/Dockerfile }
+    ports: ["127.0.0.1:5102:8080"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Api__BaseUrl: http://api:8080
+    depends_on: [api]
+
+  api:
+    build: { context: ., dockerfile: src/Api/Dockerfile }
+    ports: ["127.0.0.1:5101:8080"]
+    environment:
+      <<: *storage
+      Storage__Container: api
+    depends_on: [azurite]
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    command: azurite --silent --location /data --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck
+    volumes: ["azurite:/data"]
+
+volumes:
+  azurite:
