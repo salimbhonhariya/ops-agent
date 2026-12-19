@@ -11,8 +11,8 @@ namespace OpsAgent.Tests;
 
 public sealed class McpTests : IDisposable
 {
-    private static readonly string[] ReadOnlyTools = ["get_document", "get_document_metadata", "get_ticket", "search_documents"];
-    private static readonly string[] AllTools = ["create_ticket", .. ReadOnlyTools, "set_document_status"];
+    private static readonly string[] ReadOnlyTools = ["get_claim", "get_claim_attachment", "get_document", "get_document_metadata", "get_policy", "get_policy_history", "get_ticket", "list_claims", "search_documents"];
+    private static readonly string[] AllTools = [.. ((string[])["create_ticket", .. ReadOnlyTools, "set_document_status", "settle_claim", "submit_claim"]).Order(StringComparer.Ordinal)];
     private static readonly Dictionary<string, object?> NewTicket = new() { ["title"] = "New laptop", ["description"] = "Broken" };
 
     private readonly ApiFactory _api = new();
@@ -20,7 +20,7 @@ public sealed class McpTests : IDisposable
     public McpTests() => _mcp = new McpFactory(_api, entra: true);
     public void Dispose() { _mcp.Dispose(); _api.Dispose(); }
 
-    private static async Task<string[]> NamesAsync(McpClient client) => [.. (await client.ListToolsAsync()).Select(t => t.Name).Order()];
+    private static async Task<string[]> NamesAsync(McpClient client) => [.. (await client.ListToolsAsync()).Select(t => t.Name).Order(StringComparer.Ordinal)];
     private static string Text(CallToolResult r) => string.Concat(r.Content.OfType<TextContentBlock>().Select(t => t.Text));
 
     private async Task<HttpResponseMessage> PostAsync(string? token)

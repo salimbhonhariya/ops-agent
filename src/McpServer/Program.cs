@@ -50,9 +50,9 @@ namespace OpsAgent.McpServer
             builder.Logging.ClearProviders().AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace).SetMinimumLevel(LogLevel.Warning);
             builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => new Azure.Identity.AzureCliCredential());
 
-            var server = builder.AddKnowledgeServer(isStdio: true).WithStdioServerTransport().WithTools<ReadTools>();
+            var server = builder.AddKnowledgeServer(isStdio: true).WithStdioServerTransport().WithTools<ReadTools>().WithTools<ClaimReadTools>();
             // Read-only unless you turn actions on. MCP clients also ask before running a tool.
-            if (builder.Configuration.GetValue<bool>("Mcp:EnableActions")) server.WithTools<ActionTools>();
+            if (builder.Configuration.GetValue<bool>("Mcp:EnableActions")) server.WithTools<ActionTools>().WithTools<ClaimActionTools>();
             await builder.Build().RunAsync();
         }
     }
@@ -82,8 +82,8 @@ namespace OpsAgent.McpServer
                 }))
                 // Each caller sees and can call only the tools their token allows.
                 .AddAuthorizationFilters()
-                .WithTools<ReadTools>()
-                .WithTools<ActionTools>();
+                .WithTools<ReadTools>().WithTools<ClaimReadTools>()
+                .WithTools<ActionTools>().WithTools<ClaimActionTools>();
 
             var app = builder.Build();
             app.UseAuthentication();

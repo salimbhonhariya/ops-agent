@@ -9,7 +9,7 @@ param(
     [string]$AgentUrl = 'http://localhost:5100'
 )
 $ErrorActionPreference = 'Stop'
-$readOnly = 'get_document', 'get_document_metadata', 'get_ticket', 'search_documents'
+$readOnly = 'get_claim', 'get_claim_attachment', 'get_document', 'get_document_metadata', 'get_policy', 'get_policy_history', 'get_ticket', 'list_claims', 'search_documents'
 
 function Assert-That([bool]$Condition, [string]$What) {
     if (-not $Condition) { throw "FAILED: $What" }
@@ -59,7 +59,7 @@ else {
         Assert-That ((& $receive).result.serverInfo.name -eq 'ops-knowledge') 'the server introduces itself'
         & $send @{ jsonrpc = '2.0'; method = 'notifications/initialized' }
         & $send @{ jsonrpc = '2.0'; id = 2; method = 'tools/list' }
-        Assert-That (-not (Compare-Object ((& $receive).result.tools.name) $readOnly)) 'it offers the four read-only tools'
+        Assert-That (-not (Compare-Object ((& $receive).result.tools.name) $readOnly)) 'it offers only the read-only tools'
         & $send @{ jsonrpc = '2.0'; id = 3; method = 'tools/call'; params = @{ name = 'search_documents'; arguments = @{ query = 'vpn disconnects' } } }
         Assert-That ((& $receive).result.structuredContent.sources[0].section -eq 'Connection problems') 'tools/call returns the right passage'
     }
@@ -91,5 +91,24 @@ if (-not $Scope) {
     Assert-That ($run.grounded -and $run.citations.Count -gt 0) 'the answer cites its sources'
     $audit = (Invoke-RestMethod "$ApiUrl/api/audit?top=1")[0]
     Assert-That ($audit.approvalId -like "$($run.id)*") 'the audit log names the approval'
+
+    Write-Host '5. The first two types never act'
+    foreach ($level in 'Deterministic', 'Copilot') {
+        $text = & $post '/api/runs' @{ question = 'My laptop is broken. Please open a ticket.'; level = $level }
+        if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
+        $run = (Read-Events $text | Where-Object Type -eq 'done').Data
+        Assert-That ($run.status -eq 'Completed' -and -not ($run.steps | Where-Object needsApproval)) "$level answered with $($run.modelCalls) model call(s) and no changes"
+    }
+
+    Write-Host '6. The Conductor pays within its limits and asks about the rest'
+    $submit = { param($statement, $type) (& $post '/api/conductor/claims' @{ policyNumber = 'P-100'; type = $type; lossDate = (Get-Date).ToUniversalTime().AddDays(-3).ToString('yyyy-MM-dd'); statement = $statement }) | ConvertFrom-Json }
+    foreach ($case in @(@{ Text = 'A fire damaged the kitchen. The repair costs $6400 in total.'; Type = 'Fire'; Expected = 'Escalated' }, @{ Text = 'My tools were stolen. The total value is $450.'; Type = 'Theft'; Expected = 'Settled' })) {
+        $claim = (& $submit $case.Text $case.Type).claimId
+        $text = & $post '/api/runs' @{ question = "Process claim $claim"; level = 'Conductor' }
+        if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
+        $result = (Read-Events $text | Where-Object Type -eq 'done').Data.cases[0]
+        # After two paid claims on this sample policy, the risk rule also sends small ones to a person.
+        Assert-That ($result.status -eq $case.Expected -or ($case.Expected -eq 'Settled' -and ($result.tasks | Where-Object agent -eq 'Risk Agent').verdict -eq 'Concern')) "$claim ($($case.Type)): $($result.status)"
+    }
 }
 Write-Host "`nAll checks passed." -ForegroundColor Green

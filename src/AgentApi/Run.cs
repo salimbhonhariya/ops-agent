@@ -18,6 +18,9 @@ public sealed class ToolStep
     public required string Title { get; init; }
     public required JsonElement Arguments { get; init; }
     public bool NeedsApproval { get; init; }
+
+    /// <summary>The Conductor did this by itself, within its limits.</summary>
+    public bool Autonomous { get; init; }
     public StepStatus Status { get; set; }
     public string? Result { get; set; }
     public string? DecidedBy { get; set; }
@@ -34,6 +37,7 @@ public sealed class AgentRun
     public required string OwnerId { get; init; }
     public required string OwnerName { get; init; }
     public required string Question { get; init; }
+    public AgentLevel Level { get; init; } = AgentLevel.Agent;
     public required DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
     public RunStatus Status { get; set; }
@@ -41,7 +45,10 @@ public sealed class AgentRun
     public List<ToolStep> Steps { get; set; } = [];
     public List<string> Plans { get; set; } = [];
     public List<Citation> Citations { get; set; } = [];
-    public int ModelCalls { get; set; }
+    public List<ClaimCase> Cases { get; set; } = [];
+    private int _modelCalls;
+    public int ModelCalls { get => _modelCalls; set => _modelCalls = value; }
+    public void CountModelCall() => Interlocked.Increment(ref _modelCalls); // specialists run at the same time
     public string? Answer { get; set; }
     public bool Grounded { get; set; }
     public string? Error { get; set; }
@@ -66,9 +73,9 @@ public sealed class AgentRun
 
 /// <summary>What the browser sees. The message history and prompts stay on the server.</summary>
 public sealed record RunView(
-    string Id, string Question, string RequestedBy, DateTimeOffset CreatedAt, RunStatus Status, IReadOnlyList<ToolStep> Steps,
-    IReadOnlyList<string> Plans, IReadOnlyList<Citation> Citations, string? Answer, bool Grounded, string? Error)
+    string Id, AgentLevel Level, string Question, string RequestedBy, DateTimeOffset CreatedAt, RunStatus Status, IReadOnlyList<ToolStep> Steps,
+    IReadOnlyList<string> Plans, IReadOnlyList<Citation> Citations, IReadOnlyList<CaseView> Cases, string? Answer, bool Grounded, int ModelCalls, string? Error)
 {
     public static RunView From(AgentRun r) =>
-        new(r.Id, r.Question, r.OwnerName, r.CreatedAt, r.Status, r.Steps, r.Plans, r.Citations, r.Answer, r.Grounded, r.Error);
+        new(r.Id, r.Level, r.Question, r.OwnerName, r.CreatedAt, r.Status, r.Steps, r.Plans, r.Citations, [.. r.Cases.Select(CaseView.From)], r.Answer, r.Grounded, r.ModelCalls, r.Error);
 }

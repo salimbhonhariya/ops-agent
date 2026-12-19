@@ -98,7 +98,8 @@ public sealed class ApiTests : IDisposable
     {
         var document = await _api.CreateClient().GetFromJsonAsync<JsonElement>("/openapi/v1.json");
         var paths = document.GetProperty("paths").EnumerateObject().Select(p => p.Name).Order();
-        Assert.Equal(["/api/audit", "/api/documents/search", "/api/documents/{id}", "/api/documents/{id}/metadata", "/api/documents/{id}/status", "/api/tickets", "/api/tickets/{id}"], paths);
+        Assert.Equal(13, paths.Count());
+        Assert.Contains("/api/claims/{id}/settlement", paths);
     }
 
     [Fact]

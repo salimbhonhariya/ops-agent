@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readSse } from './sse';
-import { applyEvent, isWaiting, splitCitations, type LiveRun } from './state';
+import { applyEvent, changesMade, isWaiting, splitCitations, type LiveRun } from './state';
 import type { Citation, Step } from './types';
 
-const run: LiveRun = { id: '1', question: 'q', requestedBy: 'a', createdAt: '', status: 'Running', steps: [], plans: [], citations: [], grounded: false, draft: '' };
-const step: Step = { callId: 'c1', tool: 'create_ticket', title: 'Create a ticket', arguments: {}, needsApproval: true, status: 'AwaitingApproval' };
+const run: LiveRun = { id: '1', level: 'Agent', question: 'q', requestedBy: 'a', createdAt: '', status: 'Running', steps: [], plans: [], citations: [], cases: [], grounded: false, modelCalls: 0, draft: '' };
+const step: Step = { callId: 'c1', tool: 'create_ticket', title: 'Create a ticket', arguments: {}, needsApproval: true, autonomous: false, status: 'AwaitingApproval' };
 const source: Citation = { number: 2, documentId: 'd', title: 'T', section: 'S', text: 'x', version: '1' };
 
 describe('applyEvent', () => {
@@ -36,4 +36,14 @@ it('reads events split across network chunks', async () => {
   const events = [];
   for await (const e of readSse(body)) events.push(e);
   expect(events).toEqual([{ event: 'delta', data: '{"text":"é"}' }, { event: 'done', data: '{}' }]);
+});
+
+it('counts only changes that really happened', () => {
+  const steps: Step[] = [
+    { ...step, callId: 'a', status: 'Done', approved: true }, // approved by a person
+    { ...step, callId: 'b', status: 'Done', needsApproval: false, autonomous: true }, // by the Conductor
+    { ...step, callId: 'c', status: 'Rejected' }, step,
+    { ...step, callId: 'd', status: 'Done', needsApproval: false }, // a lookup
+  ];
+  expect(changesMade({ ...run, steps })).toBe(2);
 });

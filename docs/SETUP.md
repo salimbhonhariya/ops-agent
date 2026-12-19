@@ -5,8 +5,9 @@ Commands are for PowerShell 7, from the repository root.
 ## 1. Run the local demo
 
 - [ ] `docker compose up --build`
-- [ ] Open http://localhost:5100 and ask *"My laptop is broken. How do I get a new one? Please open a ticket."*
-- [ ] Approve the request. The answer names the ticket and cites its sources.
+- [ ] Open http://localhost:5100 and select **Run all** to compare the four types.
+- [ ] In the third column, select **Review** and approve the request. The answer names the ticket and cites its sources.
+- [ ] On the **Conductor** page, turn Autopilot on. It settles the small, clear claims and asks you about the others.
 - [ ] Stop with `Ctrl+C`. `docker compose down -v` also deletes the demo's data.
 
 The demo's answers come from simple rules, not an AI model.
@@ -75,6 +76,8 @@ Then:
   azd provision   # once more, so health checks are added for the real apps
   ```
 - [ ] Open the address from `azd env get-value AGENT_URL` and sign in. You're the first supervisor. New permissions can take several minutes to work.
+
+**Autopilot and cost:** Autopilot is off after deployment. The Conductor makes 15 to 25 model calls for each claim, so try single claims first and watch the cost. Autopilot also needs a running container, so it stops working while the agent is idle with `MIN_REPLICAS=0`.
 
 **More supervisors:** Entra admin centre > **Enterprise applications** > *Ops Agent* > **Users and groups** > add the **Supervisor** role. They sign out and in again.
 

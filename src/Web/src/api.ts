@@ -1,5 +1,5 @@
 import { readSse } from './sse';
-import type { AppConfig, Run, Tool } from './types';
+import type { AppConfig, Claim, Level, NewClaim, Overview, Run, Tool } from './types';
 
 // The API requires this header on changes, which stops other websites sending requests as the user.
 const HEADERS = { 'X-OpsAgent-Request': '1', 'Content-Type': 'application/json' };
@@ -27,6 +27,11 @@ export const getConfig = () => get<AppConfig>('/api/config');
 export const getTools = () => get<Tool[]>('/api/tools');
 export const getRun = (id: string) => get<Run>(`/api/runs/${id}`);
 export const getApprovals = () => get<Run[]>('/api/approvals');
+export const getClaims = async () => (await get<{ claims: Claim[] }>('/api/claims')).claims;
+export const getOverview = () => get<Overview>('/api/conductor');
+export const setAutopilot = (enabled: boolean) => send('/api/conductor/autopilot', { enabled });
+export const processNewClaims = async () => (await (await send('/api/conductor/process', {})).json()) as { started: number };
+export const submitClaim = async (claim: NewClaim) => (await (await send('/api/conductor/claims', claim)).json()) as { claimId: string };
 
 export type OnEvent = (event: string, data: unknown) => void;
 
@@ -39,8 +44,8 @@ async function stream(response: Response, onEvent: OnEvent): Promise<void> {
   if (!finished) throw new ApiError(0, 'The connection closed early. The work continues on the server. Reload the page to see it.');
 }
 
-export const ask = async (question: string, previousRunId: string | undefined, onEvent: OnEvent) =>
-  stream(await send('/api/runs', { question, previousRunId }), onEvent);
+export const ask = async (question: string, level: Level, previousRunId: string | undefined, onEvent: OnEvent) =>
+  stream(await send('/api/runs', { question, level, previousRunId }), onEvent);
 
 /** While other actions in the run still wait, the server answers with the run instead of a stream. */
 export async function decide(runId: string, callId: string, approve: boolean, reason: string, onEvent: OnEvent): Promise<void> {

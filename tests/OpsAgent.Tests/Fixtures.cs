@@ -23,9 +23,13 @@ namespace OpsAgent.Tests;
 
 // The real services, connected to each other in memory: no Azure, no network, no cost.
 
-public sealed class ApiFactory : WebApplicationFactory<ApiMarker>
+public sealed class ApiFactory(Dictionary<string, string>? settings = null) : WebApplicationFactory<ApiMarker>
 {
-    protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development").UseSetting("Logging:LogLevel:Default", "Warning");
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development").UseSetting("Logging:LogLevel:Default", "Warning");
+        foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
+    }
 
     public async Task<List<AuditEntry>> AuditAsync() => (await CreateClient().GetFromJsonAsync<List<AuditEntry>>("/api/audit", Platform.Json))!;
 }
@@ -125,8 +129,8 @@ public sealed class AgentClient(HttpClient http)
 {
     public HttpClient Http => http;
 
-    public async Task<RunResult> AskAsync(string question, string? previousRunId = null) =>
-        await ReadAsync(await http.PostAsJsonAsync("/api/runs", new { question, previousRunId }));
+    public async Task<RunResult> AskAsync(string question, string? previousRunId = null, AgentLevel? level = null) =>
+        await ReadAsync(await http.PostAsJsonAsync("/api/runs", new { question, previousRunId, level = level?.ToString() }));
 
     public Task<HttpResponseMessage> DecideRawAsync(string runId, string callId, bool approve, string? reason = null) =>
         http.PostAsJsonAsync($"/api/runs/{runId}/decisions", new { callId, approve, reason });
@@ -151,6 +155,7 @@ public sealed class ScriptedModel(params Func<IReadOnlyList<ChatMessage>, AICont
 {
     private int _turn;
     public List<IReadOnlyList<ChatMessage>> Seen { get; } = [];
+    public List<int> ToolsOffered { get; } = [];
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
@@ -158,6 +163,7 @@ public sealed class ScriptedModel(params Func<IReadOnlyList<ChatMessage>, AICont
         await Task.Yield();
         var all = messages.ToList();
         Seen.Add(all);
+        ToolsOffered.Add(options?.Tools?.Count ?? 0);
         yield return new ChatResponseUpdate(ChatRole.Assistant, turns[Math.Min(_turn++, turns.Length - 1)](all));
     }
 

@@ -45,9 +45,11 @@ public sealed partial class AgentService(
     [GeneratedRegex(@"\s?\[(\d+)\]")] private static partial Regex Marker();
 
     public TimeSpan Timeout => TimeSpan.FromSeconds(options.Agent.TimeoutSeconds);
+    private TimeSpan TimeoutFor(AgentRun run) => run.Level == AgentLevel.Conductor ? ConductorTimeout : Timeout;
 
-    public async Task<ChannelReader<AgentEvent>> StartAsync(AgentUser user, string question, string? previousRunId, CancellationToken ct)
+    public async Task<ChannelReader<AgentEvent>> StartAsync(AgentUser user, string question, AgentLevel level, string? previousRunId, CancellationToken ct)
     {
+        if (level == AgentLevel.Conductor && !user.IsSupervisor) throw new AgentRejectedException(403, "Only supervisors can start the Conductor, because it acts by itself.");
         var now = clock.GetUtcNow();
         var run = new AgentRun
         {
@@ -55,11 +57,12 @@ public sealed partial class AgentService(
             OwnerId = user.Id,
             OwnerName = user.Name,
             Question = question,
+            Level = level,
             CreatedAt = now,
             UpdatedAt = now,
             Messages = [new ChatMessage(ChatRole.System, SystemPrompt)],
         };
-        if (previousRunId is not null)
+        if (previousRunId is not null && level == AgentLevel.Agent)
         {
             // Only the questions and answers carry over. Documents are looked up again, so citations stay correct.
             var previous = await GetAsync(user, previousRunId, ct);
@@ -122,12 +125,14 @@ public sealed partial class AgentService(
     {
         if (!user.IsSupervisor) throw new AgentRejectedException(403, "Only supervisors can resume a run.");
         var (run, etag) = await GetAsync(user, runId, ct);
-        if (run.Status != RunStatus.Running || clock.GetUtcNow() - run.UpdatedAt < Timeout + TimeSpan.FromMinutes(1))
+        if (run.Status != RunStatus.Running || !IsStuck(run))
             throw new AgentRejectedException(409, "This run isn't stuck.");
         try { etag = await SaveAsync(run, etag, ct); }
         catch (StoreConflictException) { throw new AgentRejectedException(409, "Someone else just resumed this run."); }
         return Launch(run, etag);
     }
+
+    public bool IsStuck(AgentRun run) => run.Status == RunStatus.Running && clock.GetUtcNow() - run.UpdatedAt > TimeoutFor(run) + TimeSpan.FromMinutes(1);
 
     /// <summary>
     /// Runs on its own, not tied to the browser's connection: closing the tab can't leave
@@ -139,7 +144,7 @@ public sealed partial class AgentService(
         _ = Task.Run(async () =>
         {
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
-            stop.CancelAfter(Timeout);
+            stop.CancelAfter(TimeoutFor(run));
             // Converted to JSON right here, because the run keeps changing while the browser reads.
             void Emit(string type, object data) => channel.Writer.TryWrite(new AgentEvent(type, JsonSerializer.Serialize(data, Platform.Json)));
             try
@@ -166,6 +171,7 @@ public sealed partial class AgentService(
         logger.LogError(ex, "Run {Run} failed", run.Id);
         run.Status = RunStatus.Failed;
         run.Error = timedOut ? "This took too long and was stopped. Try a smaller question." : "Something went wrong while working on this. Try again.";
+        foreach (var open in run.Cases.Where(c => c.IsOpen)) { open.Status = CaseStatus.Failed; open.Outcome = "Stopped before a result. Check the claim before trying again."; }
         foreach (var step in run.Steps.Where(s => s.Status is StepStatus.Running or StepStatus.AwaitingApproval)) step.Status = StepStatus.Failed;
         try
         {
@@ -179,6 +185,9 @@ public sealed partial class AgentService(
     private async Task<string> ExecuteAsync(AgentRun run, string etag, Action<string, object> emit, CancellationToken ct)
     {
         var available = (await tools.GetToolsAsync(ct)).ToDictionary(t => t.Name);
+        if (run.Level == AgentLevel.Deterministic) return await ExecuteRulesAsync(run, etag, available, emit, ct);
+        if (run.Level == AgentLevel.Copilot) return await ExecuteCopilotAsync(run, etag, available, emit, ct);
+        if (run.Level == AgentLevel.Conductor) return await ExecuteConductorAsync(run, etag, available, emit, ct);
 
         // 1. Carry out what was just decided.
         var decided = run.Steps.Where(s => s.NeedsApproval && s.Approved is not null && s.Result is null).ToList();
@@ -299,7 +308,10 @@ public sealed partial class AgentService(
 
     private static string Error(string message) => new JsonObject { ["error"] = message }.ToJsonString();
 
-    private static string Text(CallToolResult r) => string.Join('\n', r.Content.OfType<TextContentBlock>().Select(t => t.Text));
+    /// <summary>The MCP library puts its own words before an error message. People only need the message.</summary>
+    [GeneratedRegex(@"^An error occurred invoking '[^']+': ")] private static partial Regex ErrorPrefix();
+
+    private static string Text(CallToolResult r) => ErrorPrefix().Replace(string.Join('\n', r.Content.OfType<TextContentBlock>().Select(t => t.Text)), "");
 
     /// <summary>Gives every passage in a result's "sources" array a number the model can cite.</summary>
     private static string AddCitations(AgentRun run, CallToolResult response)

@@ -65,12 +65,13 @@ public sealed class ActionTools(KnowledgeApi api, ActorResolver actors)
 /// <summary>
 /// Works out who is responsible for an action:
 /// - a person signed in to the remote server is named by their own token;
-/// - an app (the agent) must say who asked and who approved, or the call is refused;
+/// - an app (the agent) must say who asked and who approved, or the call is refused. Settling a
+///   claim may arrive without an approval, because the Web API then enforces its own limits;
 /// - over stdio it's the local user, whose MCP client asks before running the tool.
 /// </summary>
 public sealed class ActorResolver(bool isStdio)
 {
-    public Actor Resolve(RequestContext<CallToolRequestParams> context)
+    public Actor Resolve(RequestContext<CallToolRequestParams> context, bool approvalOptional = false)
     {
         string? Meta(string key) => context.Params?.Meta?[key]?.ToString() is { Length: > 0 and <= 200 } value ? value : null;
         var key = Meta(ActionMeta.IdempotencyKey) ?? Guid.NewGuid().ToString("N");
@@ -80,6 +81,7 @@ public sealed class ActorResolver(bool isStdio)
 
         var (requestedBy, approvedBy, approvalId) = (Meta(ActionMeta.RequestedBy), Meta(ActionMeta.ApprovedBy), Meta(ActionMeta.ApprovalId));
         if (requestedBy is not null && approvedBy is not null && approvalId is not null) return new Actor(requestedBy, approvedBy, approvalId, key);
+        if (approvalOptional && requestedBy is not null && approvedBy is null) return new Actor(requestedBy, null, null, key);
         if (isStdio) return new Actor($"{Environment.UserName} (local MCP client)", null, null, key);
         throw new McpException("This action needs a person's approval. The caller didn't say who asked for it and who approved it.");
     }

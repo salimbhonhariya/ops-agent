@@ -8,6 +8,9 @@ namespace OpsAgent.Api;
 /// <summary>Who asked for an action, who approved it, and the ID derived from its idempotency key.</summary>
 public sealed record ActionContext(string Id, DateTimeOffset At, string RequestedBy, string? ApprovedBy, string? ApprovalId);
 
+/// <summary>The action is not allowed. Nothing was changed, and the same key may be used again.</summary>
+public sealed class ActionRefusedException(int status, string detail) : Exception(detail) { public int Status => status; }
+
 public sealed record IdempotencyRecord(string RequestHash, DateTimeOffset FirstSeen, DateTimeOffset LeaseStart, JsonElement? Response);
 
 /// <summary>
@@ -58,6 +61,12 @@ public sealed class ActionRunner(IJsonStore store, TimeProvider clock, ILogger<A
             await WriteAuditAsync(new AuditEntry(id, context.At, action, target, requestedBy, context.ApprovedBy, context.ApprovalId, summary));
             await store.PutAsync(recordKey, record with { Response = JsonSerializer.SerializeToElement(response, Platform.Json) }, etag, default);
             return Results.Json(response, Platform.Json);
+        }
+        catch (ActionRefusedException ex)
+        {
+            await store.DeleteAsync(recordKey, default);
+            logger.LogInformation("Refused {Action} on {Target}: {Reason}", action, target, ex.Message);
+            return Problem(ex.Status, ex.Message);
         }
         catch (Exception ex)
         {

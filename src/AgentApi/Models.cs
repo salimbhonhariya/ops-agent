@@ -43,14 +43,33 @@ public sealed partial class DemoChatClient : IChatClient
     [GeneratedRegex(@"\b(create|open|raise|file|log)\b.*\bticket\b", RegexOptions.IgnoreCase)] private static partial Regex WantsTicket();
     [GeneratedRegex(@"\b(archive|flag|publish)\b", RegexOptions.IgnoreCase)] private static partial Regex WantsStatus();
     [GeneratedRegex(@"\b(owner|owns|version|reviewed|status|metadata|category)\b", RegexOptions.IgnoreCase)] private static partial Regex WantsMetadata();
+    [GeneratedRegex(@"\bCLM-[0-9A-Z]+\b", RegexOptions.IgnoreCase)] private static partial Regex ClaimId();
+    [GeneratedRegex(@"\b(process|settle|pay)\b", RegexOptions.IgnoreCase)] private static partial Regex WantsSettlement();
+    [GeneratedRegex(@"(?:\btotal\b[^$]*\$|\$(?=\d+ in total))(\d+)", RegexOptions.IgnoreCase)] private static partial Regex Amount();
     [GeneratedRegex("[a-z0-9]{3,}")] private static partial Regex Word();
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var all = messages.ToList();
+        if (DemoConductor.Next(all) is { } turn)
+        {
+            await Task.Delay(250, cancellationToken); // slow enough to follow on screen
+            if (turn.Text.Length > 0) yield return new ChatResponseUpdate(ChatRole.Assistant, turn.Text);
+            foreach (var (tool, arguments) in turn.Calls) yield return new ChatResponseUpdate(ChatRole.Assistant, [Call(tool, arguments)]);
+            yield break;
+        }
         var start = all.FindLastIndex(m => m.Role == ChatRole.User);
         var question = all[start].Text;
+        if (question.Split(AgentService.SourcesMarker, 2) is [var asked, var found])
+        {
+            foreach (var word in Words(Draft(asked, JsonDocument.Parse(found).RootElement)))
+            {
+                await Task.Delay(8, cancellationToken);
+                yield return new ChatResponseUpdate(ChatRole.Assistant, word);
+            }
+            yield break;
+        }
         var calls = all.Skip(start).SelectMany(m => m.Contents).OfType<FunctionCallContent>().ToList();
         var results = all.Skip(start).SelectMany(m => m.Contents).OfType<FunctionResultContent>()
             .Select(r => JsonDocument.Parse(r.Result?.ToString() ?? "{}").RootElement).ToList();
@@ -61,7 +80,19 @@ public sealed partial class DemoChatClient : IChatClient
         var documentId = sources.Count > 0 ? sources[0].GetProperty("documentId").GetString() : null;
 
         (string Plan, string Tool, object Arguments)? next = null;
-        if (Can("search_documents")) next = ("I'll search the knowledge base first.", "search_documents", new { query = question, top = 4 });
+        if (ClaimId().Match(question) is { Success: true } id)
+        {
+            var claim = results.FirstOrDefault(r => r.TryGetProperty("statement", out _));
+            var policy = results.FirstOrDefault(r => r.TryGetProperty("deductible", out _));
+            if (Can("get_claim")) next = ("I'll read the claim first.", "get_claim", new { claimId = id.Value.ToUpperInvariant() });
+            else if (claim.ValueKind != JsonValueKind.Undefined && Can("get_policy")) next = ("Next I'll check the policy.", "get_policy", new { policyNumber = claim.GetProperty("policyNumber").GetString() });
+            else if (policy.ValueKind != JsonValueKind.Undefined && WantsSettlement().IsMatch(question) && Can("settle_claim") && Amount().Match(claim.GetProperty("statement").GetString()!) is { Success: true } value)
+            {
+                var payout = decimal.Parse(value.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - policy.GetProperty("deductible").GetDecimal();
+                next = ("Paying a claim needs a supervisor's approval.", "settle_claim", new { claimId = id.Value.ToUpperInvariant(), decision = "Approved", amount = payout, reason = "Claimed value minus the deductible." });
+            }
+        }
+        else if (Can("search_documents")) next = ("I'll search the knowledge base first.", "search_documents", new { query = question, top = 4 });
         else if (documentId is not null && WantsMetadata().IsMatch(question) && Can("get_document_metadata"))
             next = ("Next I'll check the document's details.", "get_document_metadata", new { documentId });
         else if (documentId is not null && WantsStatus().Match(question) is { Success: true } verb && Can("set_document_status"))
@@ -73,14 +104,29 @@ public sealed partial class DemoChatClient : IChatClient
             next = ("Creating a ticket needs a supervisor's approval.", "create_ticket", new { title = question[..Math.Min(question.Length, 110)], description = $"Requested through the agent: {question}", relatedDocumentId = documentId });
 
         var text = next?.Plan ?? Answer(question, sources, results);
-        foreach (var word in Regex.Split(text, @"(?<=\s)"))
+        foreach (var word in Words(text))
         {
             await Task.Delay(8, cancellationToken);
             yield return new ChatResponseUpdate(ChatRole.Assistant, word);
         }
         if (next is { } call)
-            yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent($"call_{Guid.NewGuid():N}", call.Tool,
-                JsonSerializer.SerializeToElement(call.Arguments).EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null).ToDictionary(p => p.Name, p => (object?)p.Value))]);
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [Call(call.Tool, call.Arguments)]);
+    }
+
+    private static FunctionCallContent Call(string tool, object arguments) => new($"call_{Guid.NewGuid():N}", tool,
+        JsonSerializer.SerializeToElement(arguments).EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null).ToDictionary(p => p.Name, p => (object?)p.Value));
+
+    private static string[] Words(string text) => Regex.Split(text, @"(?<=\s)");
+
+    private static string Draft(string question, JsonElement result)
+    {
+        List<JsonElement> sources = result.TryGetProperty("sources", out var s) ? [.. s.EnumerateArray()] : [];
+        var answer = Answer(question, sources, []);
+        if (sources.Count > 0 && !answer.Contains('[')) answer = $"{sources[0].GetProperty("text").GetString()} [{sources[0].GetProperty("citation").GetInt32()}]";
+        if (WantsTicket().IsMatch(question)) answer += $"\n\nHere is a draft for a ticket you can open yourself:\nTitle: {question[..Math.Min(question.Length, 110)]}\nDescription: What happened, since when, and what you need.";
+        else if (ClaimId().IsMatch(question) && WantsSettlement().IsMatch(question)) answer += "\n\nHere is a draft for your decision:\nCheck that the policy was valid and covers this loss, subtract the deductible from the proven value, and record your decision with the reason.";
+        else if (WantsStatus().IsMatch(question)) answer += "\n\nI can't change documents. You can ask the document's owner to do this.";
+        return answer;
     }
 
     private static string Answer(string question, List<JsonElement> sources, List<JsonElement> results)
@@ -89,6 +135,7 @@ public sealed partial class DemoChatClient : IChatClient
         foreach (var r in results)
         {
             if (r.TryGetProperty("ticketId", out var ticket)) parts.Add($"Ticket {ticket.GetString()} was created.");
+            else if (r.TryGetProperty("settlement", out var s) && s.ValueKind == JsonValueKind.Object) parts.Add($"Claim {r.GetProperty("claimId").GetString()} was {s.GetProperty("decision").GetString()!.ToLowerInvariant()}: ${s.GetProperty("amount")}.");
             else if (r.TryGetProperty("previousStatus", out _)) parts.Add($"The status of {r.GetProperty("documentId").GetString()} is now {r.GetProperty("status").GetString()}.");
             else if (r.TryGetProperty("error", out var error)) parts.Add($"One step wasn't done: {error.GetString()}");
         }

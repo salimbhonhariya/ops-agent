@@ -42,6 +42,8 @@ public sealed class AgentLimits
     public int MaxSteps { get; set; } = 8;
     public int MaxToolCallsPerStep { get; set; } = 8;
     public int TimeoutSeconds { get; set; } = 180;
+    /// <summary>How often Autopilot looks for new claims.</summary>
+    public int AutopilotSeconds { get; set; } = 10;
     public int RunsPerMinute { get; set; } = 20;
 
     /// <summary>Off: whoever asked for an action can't also approve it.</summary>

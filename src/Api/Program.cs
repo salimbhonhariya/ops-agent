@@ -9,9 +9,11 @@ builder.AddTokenAuth(auth, AppRoles.KnowledgeRead, AppRoles.KnowledgeAct);
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("read", p => p.RequireRole(AppRoles.KnowledgeRead))
     .AddPolicy("act", p => p.RequireRole(AppRoles.KnowledgeAct));
-builder.Services.AddSingleton(TimeProvider.System).AddSingleton<Library>().AddSingleton<ActionRunner>();
+builder.Services.AddSingleton(TimeProvider.System).AddSingleton<Library>().AddSingleton<ActionRunner>().AddSingleton<ClaimStore>();
 builder.Services.ConfigureHttpJsonOptions(o => Platform.Configure(o.SerializerOptions));
 builder.Services.AddProblemDetails();
+// Answer a malformed request with 400 in every environment. In Development, .NET 10 would throw instead.
+builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = false);
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -105,6 +107,8 @@ act.MapGet("/audit", async (int? top, IJsonStore store, CancellationToken ct) =>
         return entries;
     })
     .WithSummary("List recent actions, newest first");
+
+ClaimStore.Map(read, act);
 
 app.Run();
 

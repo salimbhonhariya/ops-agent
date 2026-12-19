@@ -1,7 +1,12 @@
-import type { Citation, Run, Step } from './types';
+import type { Citation, ClaimCase, Level, Run, Step } from './types';
 
 /** A run as shown on screen. `draft` is text that is still arriving. */
 export interface LiveRun extends Run { draft: string }
+
+export const newRun = (question: string, level: Level): LiveRun => ({
+  id: crypto.randomUUID(), level, question, requestedBy: '', createdAt: '', status: 'Running',
+  steps: [], plans: [], citations: [], cases: [], grounded: false, modelCalls: 0, draft: '',
+});
 
 export const isWaiting = (step: Step) => step.status === 'AwaitingApproval' && step.approved === undefined;
 
@@ -22,6 +27,7 @@ export function applyEvent(run: LiveRun, event: string, data: unknown): LiveRun 
       return { ...run, steps: known ? run.steps.map((s) => (s.callId === step.callId ? step : s)) : [...run.steps, step] };
     }
     case 'citations': return { ...run, citations: data as Citation[] };
+    case 'cases': return { ...run, cases: data as ClaimCase[] };
     default: return run;
   }
 }
@@ -46,3 +52,8 @@ export function trackRun(start: LiveRun, publish: (previousId: string, run: Live
     },
   };
 }
+
+export const changesMade = (run: Run) => run.steps.filter((s) => (s.needsApproval || s.autonomous) && s.status === 'Done').length;
+
+export const toolCalls = (run: Run) => run.steps.filter((s) => s.status === 'Done' || s.status === 'Failed').length
+  + run.cases.flatMap((c) => c.tasks).reduce((sum, t) => sum + t.tools.length, 0);

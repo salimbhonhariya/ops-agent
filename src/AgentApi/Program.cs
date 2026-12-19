@@ -23,12 +23,14 @@ builder.AddJsonStore(AgentRun.Json);
 if (auth.Mode == AuthMode.Development) builder.AddDevelopmentAuth(AppRoles.Supervisor);
 else builder.Services.AddAuthentication(EasyAuthHandler.SchemeName).AddScheme<AuthenticationSchemeOptions, EasyAuthHandler>(EasyAuthHandler.SchemeName, null);
 builder.Services.AddAuthorization();
-builder.Services.AddSingleton(options).AddSingleton(TimeProvider.System).AddSingleton<McpToolSource>().AddSingleton<AgentService>();
+builder.Services.AddSingleton(options).AddSingleton(TimeProvider.System).AddSingleton<McpToolSource>().AddSingleton<AgentService>().AddHostedService<AutopilotWorker>();
 builder.Services.AddHttpClient(McpToolSource.HttpClientName);
 builder.Services.AddSingleton<IChatClient>(sp => options.Ai.Provider == AiProvider.Demo
     ? new DemoChatClient() : Models.CreateAzure(options.Ai, sp.GetRequiredService<TokenCredential>()));
 builder.Services.ConfigureHttpJsonOptions(o => Platform.Configure(o.SerializerOptions));
 builder.Services.AddProblemDetails();
+// Answer a malformed request with 400 in every environment. In Development, .NET 10 would throw instead.
+builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = false);
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -88,7 +90,9 @@ api.MapPost("/runs", async (RunRequest request, HttpContext http, AgentService a
 {
     var question = request.Question?.Trim() ?? "";
     if (question.Length is 0 or > 4000) return Results.Problem("The question must be 1 to 4000 characters.", statusCode: 400);
-    return Stream(await agent.StartAsync(AgentUser.From(http.User), question, request.PreviousRunId, ct));
+    var level = request.Level ?? AgentLevel.Agent;
+    if (!Enum.IsDefined(level)) return Results.Problem("The level must be Deterministic, Copilot, Agent or Conductor.", statusCode: 400);
+    return Stream(await agent.StartAsync(AgentUser.From(http.User), question, level, request.PreviousRunId, ct));
 }).RequireRateLimiting("runs");
 
 api.MapGet("/runs/{id}", async (string id, HttpContext http, AgentService agent, CancellationToken ct) =>
@@ -108,6 +112,17 @@ api.MapPost("/runs/{id}/decisions", async (string id, ApprovalDecision request, 
 api.MapPost("/runs/{id}/resume", async (string id, HttpContext http, AgentService agent, CancellationToken ct) =>
     Stream(await agent.ResumeAsync(AgentUser.From(http.User), id, ct)));
 
+api.MapGet("/claims", (AgentService agent, CancellationToken ct) => agent.GetClaimsAsync(ct));
+
+// Governing the Conductor is for supervisors only.
+var conductor = api.MapGroup("/conductor").AddEndpointFilter(async (context, next) => AgentUser.From(context.HttpContext.User).IsSupervisor
+    ? await next(context) : Results.Problem("Only supervisors can use the Conductor.", statusCode: 403));
+conductor.MapGet("", (AgentService agent, CancellationToken ct) => agent.GetOverviewAsync(ct));
+conductor.MapPost("/autopilot", (AutopilotRequest request, HttpContext http, AgentService agent, CancellationToken ct) => agent.SetAutopilotAsync(AgentUser.From(http.User), request.Enabled, ct));
+conductor.MapPost("/process", async (HttpContext http, AgentService agent, CancellationToken ct) =>
+    new { started = await agent.ProcessNewClaimsAsync(AgentUser.From(http.User), retryFailed: true, ct) }).RequireRateLimiting("runs");
+conductor.MapPost("/claims", (SubmitClaimRequest request, HttpContext http, AgentService agent, CancellationToken ct) => agent.SubmitClaimAsync(AgentUser.From(http.User), request, ct)).RequireRateLimiting("runs");
+
 api.MapFallback(() => Results.Problem("No such API endpoint.", statusCode: 404));
 app.MapFallbackToFile("index.html");
 app.Run();
@@ -121,8 +136,9 @@ static async IAsyncEnumerable<SseItem<string>> Read(ChannelReader<AgentEvent> ev
 
 namespace OpsAgent.AgentApi
 {
-    public sealed record RunRequest(string? Question, string? PreviousRunId);
+    public sealed record RunRequest(string? Question, string? PreviousRunId, AgentLevel? Level);
     public sealed record ApprovalDecision(string? CallId, bool Approve, string? Reason);
+    public sealed record AutopilotRequest(bool Enabled);
     public sealed class AgentMarker;
 
     /// <summary>Stops a deployment from starting with development shortcuts or missing settings.</summary>

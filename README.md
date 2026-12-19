@@ -4,10 +4,10 @@ An AI agent that finds its tools through the Model Context Protocol (MCP). It lo
 
 | Folder | Contents |
 |---|---|
-| [src/Api](src/Api) | Web API: documents, tickets, audit log |
+| [src/Api](src/Api) | Web API: documents, tickets, insurance claims, audit log |
 | [src/McpServer](src/McpServer) | MCP server: `stdio` for local Claude, Streamable HTTP for Azure |
-| [src/AgentApi](src/AgentApi) | Agent: model, tool calls, approvals, streaming |
-| [src/Web](src/Web) | React interface: chat, tool trace, approval drawer |
+| [src/AgentApi](src/AgentApi) | Agents: all four types, approvals, Autopilot, streaming |
+| [src/Web](src/Web) | React interface: comparison page, chat, tool trace, approval drawer |
 | [src/Shared](src/Shared) | Sign-in, storage and data shapes used by all three services |
 | [tests](tests), [infra](infra), [.github/workflows](.github/workflows) | Tests, Bicep templates, CI and deployment |
 
@@ -23,7 +23,16 @@ docker compose up --build
 - Web API: http://localhost:5101/swagger
 - MCP server: http://localhost:5102/mcp (for MCP clients, not browsers)
 
-Ask *"My laptop is broken. How do I get a new one? Please open a ticket."* and approve the request.
+The **Compare types** page runs one question through four kinds of AI, side by side. **Agent chat** is a conversation with the third kind, and **Conductor** is where you govern the fourth.
+
+| Type | Picks the steps | Writes the answer | Makes changes | People |
+|---|---|---|---|---|
+| 1. Deterministic AI | Fixed rules | A template | No | Configure the rules |
+| 2. Assistive Copilot | One fixed search | AI model | No, it writes drafts for you | Direct every step |
+| 3. Dynamic Agentic AI | AI model | AI model | Yes, each one approved | Supervise |
+| 4. Conductor AI | AI model, directing four specialist agents | AI model | Yes, within fixed limits | Handle exceptions |
+
+In the local demo, simple rules stand in for the AI model. You see how each type works, but not real AI answers.
 
 ## Use it in Claude
 

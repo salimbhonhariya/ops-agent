@@ -269,7 +269,7 @@ public sealed class AgentTests : IDisposable
             Assert.Equal("Bearer test-token", r.Auth);
             Assert.False(r.Body.GetProperty("store").GetBoolean());
             Assert.Equal("low", r.Body.GetProperty("reasoning").GetProperty("effort").GetString());
-            Assert.Equal(6, r.Body.GetProperty("tools").GetArrayLength());
+            Assert.Equal(13, r.Body.GetProperty("tools").GetArrayLength());
         });
         var input = azure.Requests[1].Body.GetProperty("input").EnumerateArray().ToList();
         Assert.Equal("call_1", input.Single(i => i.GetProperty("type").GetString() == "function_call").GetProperty("call_id").GetString());
