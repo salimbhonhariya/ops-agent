@@ -56,26 +56,6 @@ dotnet test --solution OpsAgent.slnx
 
 See [docs/SETUP.md](docs/SETUP.md#3-deploy-to-azure). The design and security model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 -----------------------------
-Four Levels of AI Agent Development: Key Differences
-
-The most important distinction between these four levels is who controls the workflow, who makes decisions, and how independently AI operates.
-
-Below is a proposed architecture maturity model, rather than an official industry standard.
-
-1. Comparison of the Four Levels
-Dimension	Level 1: Deterministic AI	Level 2: Assistive Copilot	Level 3: Dynamic Agentic AI	Level 4: Conductor / Self-Directed AI
-Core principle	Follow predefined instructions	AI assists, human directs	AI plans and executes, human supervises	AI orchestrates agents toward defined objectives
-Who defines the goal?	Developer	Human user	Human user	Human sets strategic objectives
-Who creates the plan?	Developer	Primarily human	AI dynamically	AI conductor
-Tool selection	Hardcoded or rule-based	User-directed or AI-suggested	AI dynamically selects tools	Conductor delegates tools and agents
-Workflow	Fixed	Interactive and adaptive	Dynamic and goal-driven	Self-directed, multi-agent coordination
-Decision-making	Rules and predefined logic	AI recommends; human decides	AI makes operational decisions within boundaries	AI coordinates decisions across agents
-Human involvement	Configures and monitors	Actively guides	Supervises and approves exceptions	Governs objectives, policies, and outcomes
-Autonomy	None or minimal	Low	Medium to high	High, within defined limits
-Learning and adaptation	Requires explicit updates	Adapts within conversations	Replans based on execution results	Coordinates feedback and optimization
-Typical architecture	Rules + RAG + APIs	LLM + RAG + Context + Tools	LLM + Planner + Tools + Memory + Evaluator	Conductor + Specialized Agents + Shared Context + Governance
-Example	Answer questions from documents	Help analyze a contract	Analyze contracts, select tools, and prepare recommendations	Coordinate contract analysis, risk assessment, compliance, and reporting agents
-2. How Each Level Works
 Level 1: Deterministic AI
 
 "The developer defines the process. AI follows it."
