@@ -101,3 +101,4 @@ Shared context and execution monitoring.
 Human governance and exception handling.
 
 Example: A conductor coordinates Legal, Financial, Compliance, and Reporting agents to complete a comprehensive contract assessment.
+<img width="910" height="413" alt="TypesofAgents" src="https://github.com/user-attachments/assets/210cb5e8-335f-4e62-93dc-851ef482aa75" />
