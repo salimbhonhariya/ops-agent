@@ -1,5 +1,5 @@
 # Build from the repository root: docker build -f src/AgentApi/Dockerfile .
-FROM node:24-alpine AS web
+FROM node:26-alpine AS web
 WORKDIR /web
 COPY src/Web/package.json src/Web/package-lock.json ./
 RUN npm ci --no-fund --no-audit
